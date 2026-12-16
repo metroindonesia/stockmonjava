@@ -1,0 +1,44 @@
+# ==========================================
+# Credentials & Environment Secrets
+# ==========================================
+.env
+.env.*
+!.env.example
+dbconfig.md
+*secret*
+*.pem
+*.key
+
+# ==========================================
+# Local SQLite Auth & Per-User Data Cache
+# ==========================================
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# ==========================================
+# Gradle & Java Build Outputs
+# ==========================================
+.gradle/
+build/
+out/
+bin/
+!gradle/wrapper/gradle-wrapper.jar
+
+# ==========================================
+# Logs & IDE / OS Metadata
+# ==========================================
+*.log
+logs/
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+.DS_Store
+Thumbs.db
