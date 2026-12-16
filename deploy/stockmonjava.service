@@ -1,0 +1,19 @@
+[Unit]
+Description=Metro Stock Monitor (StockMonJava)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Sesuaikan User, Group, dan WorkingDirectory dengan lokasi project di server Linux
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/stockmonjava
+EnvironmentFile=-/opt/stockmonjava/.env
+ExecStart=/usr/bin/java -Djava.awt.headless=true -jar /opt/stockmonjava/build/libs/StockMonJava-1.0.0.jar
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

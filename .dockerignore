@@ -1,0 +1,12 @@
+.git
+.gradle
+build
+out
+bin
+data
+*.db
+*.db-*
+*.log
+logs
+.idea
+.vscode

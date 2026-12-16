@@ -1,0 +1,20 @@
+# Auto-detect text files and normalize line endings
+* text=auto
+
+# Force LF for Linux shell scripts, Gradle wrapper, systemd, and Docker files
+gradlew text eol=lf
+*.sh text eol=lf
+*.service text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+.dockerignore text eol=lf
+.env.example text eol=lf
+
+# Force CRLF for Windows batch scripts
+*.bat text eol=crlf
+
+# Binary files
+*.jar binary
+*.db binary
+*.xlsx binary
+*.xls binary

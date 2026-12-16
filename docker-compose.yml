@@ -1,0 +1,15 @@
+services:
+  stockmonjava:
+    build: .
+    container_name: stockmonjava
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Override agar dapat diakses dari host/jaringan di luar container
+      SERVER_ADDRESS: 0.0.0.0
+      APP_DATA_DIR: /app/data
+    ports:
+      - "${SERVER_PORT:-5810}:${SERVER_PORT:-5810}"
+    volumes:
+      - ./data:/app/data
