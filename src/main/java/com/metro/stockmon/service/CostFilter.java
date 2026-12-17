@@ -35,6 +35,9 @@ public final class CostFilter {
             if (m.containsKey("old_cost") && m.containsKey("pct")) {
                 out.put("pct", ratio(m.get("old_q"), m.get("eom_q")));
             }
+            if (m.containsKey("w_cost") && m.containsKey("w_pct")) {
+                out.put("w_pct", ratio(m.get("w_q"), m.get("eom")));
+            }
             return out;
         }
         if (v instanceof List<?> l) {

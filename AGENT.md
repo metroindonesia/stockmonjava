@@ -172,6 +172,7 @@ Seluruh endpoint berada di bawah prefix `/api` dan menggunakan cookie `msm_sess`
   - Tanggal posisi mundur: `asof` (`YYYY-MM-DD` di dalam bulan aktif).
   - Parameter kalkulasi: `cycle` (default `2` mgg), `safety` (default `1` mgg), `over` (default `12` mgg), `new1` (default `14` hr), `new2` (default `30` hr), `win` (`month` atau `YYYYMM` awal jendela BOM), `wage` (`30` atau `all`).
 - `GET /api/windrill` — Mengambil rincian *drill-down* SKU×toko dan agregasi sub-brand pada tab *Stok Tanpa Sales* (jendela lintas bulan) dengan parameter tambahan `d_store`, `d_brand`, `d_dept`. Memanfaatkan cache in-memory `st.winFullNos` dan `st.winFullAll` berdasarkan `st.winKey`.
+- `GET /api/mvdrill` — *Drill-down* tab *Per Toko* (`d_store`: toko → brand → SKU) dan *Per Brand* (`d_dept` + `d_brand`: brand → toko → SKU) untuk periode aktif. Mengembalikan `lvl` dan `rows`; memakai `UserStockState.drill` dari perhitungan terakhir.
 - `GET /api/export/{name}` — Mengunduh tabel aktif dalam format `.xlsx` (menggunakan Apache POI), meneruskan seluruh query params filter aktif. Nilai `{name}` yang didukung:
   `brand`, `store`, `neg`, `dead`, `win`, `repl`, `replbrand`, `agingbrand`, `agingstore`, `lag`, `ltbrand`, `ltstore`, `health`.
 

@@ -96,6 +96,21 @@ public class DashboardController {
         }
     }
 
+    @GetMapping("/mvdrill")
+    public ResponseEntity<?> mvdrill(@RequestParam Map<String, String> params, HttpServletRequest req) {
+        UserSession sess = authController.resolveSession(req);
+        if (sess == null) return unauth();
+        UserStockState st = cacheService.getState(sess.username);
+        if (!st.hasData()) {
+            return ResponseEntity.status(404).body(Map.of("error", "Belum ada data."));
+        }
+        try {
+            return ResponseEntity.ok(forRole(sess, analyticsService.buildMvdrill(st, params)));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
+    }
+
     @PostMapping("/refresh")
     public ResponseEntity<?> refresh(@RequestBody Map<String, Object> body, HttpServletRequest req) {
         UserSession sess = authController.resolveSession(req);

@@ -738,6 +738,9 @@ public class AnalyticsService {
         List<Map<String, Object>> byDept = aggTable(mv, List.of("dept_name3"), days);
 
         st.winKey = buildWinKey(filters, meta);
+        // "kpi" hanya ada bila jendela tanpa sales berhasil dihitung (data bulan awal sudah ditarik)
+        st.drill = new UserStockState.DrillSnapshot(st.winKey, st.mv, mv, days,
+                win.containsKey("kpi") ? st.winFullAll : List.of());
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("meta", meta);
@@ -801,8 +804,89 @@ public class AnalyticsService {
                     .filter(r -> num(r.get("old_cost")) > 0 || num(r.get("new_cost")) > 0)
                     .toList();
             out.put("brands", brands);
+        } else if (!dBrand.isEmpty() && dStore.isEmpty()) {
+            List<Map<String, Object>> sub = allD.stream()
+                    .filter(r -> dBrand.equals(str(r.get("class_name"))))
+                    .filter(r -> dDept.isEmpty() || dDept.equals(str(r.get("dept_name3"))))
+                    .toList();
+            List<Map<String, Object>> stores = groupWindow(sub, List.of("store_no", "store_code")).stream()
+                    .filter(r -> num(r.get("old_cost")) > 0 || num(r.get("new_cost")) > 0)
+                    .toList();
+            for (Map<String, Object> r : stores) r.put("store_name", sname(str(r.get("store_no"))));
+            out.put("stores", stores);
         }
         return out;
+    }
+
+    /** Drill-down tab Per Toko (toko > brand > SKU) dan Per Brand (brand > toko > SKU), periode aktif. */
+    public Map<String, Object> buildMvdrill(UserStockState st, Map<String, String> allParams) {
+        if (!st.hasData()) throw new IllegalStateException("Belum ada data.");
+        Map<String, String> baseF = new LinkedHashMap<>(allParams);
+        String dStore = str(baseF.remove("d_store"));
+        String dBrand = str(baseF.remove("d_brand"));
+        String dDept = str(baseF.remove("d_dept"));
+        if (dStore.isEmpty() && dBrand.isEmpty()) {
+            throw new IllegalArgumentException("Pilih toko atau brand.");
+        }
+
+        String key = buildWinKey(baseF, backfillMeta(st));
+        UserStockState.DrillSnapshot snap = st.drill;
+        if (snap == null || snap.mvSource() != st.mv || !snap.key().equals(key)) {
+            buildDashboard(st, baseF);
+            snap = st.drill;
+        }
+
+        java.util.function.Predicate<Map<String, Object>> hit = r ->
+                (dStore.isEmpty() || dStore.equals(str(r.get("store_code"))))
+                        && (dBrand.isEmpty() || dBrand.equals(str(r.get("class_name"))))
+                        && (dDept.isEmpty() || dDept.equals(str(r.get("dept_name3"))));
+        List<Map<String, Object>> sub = snap.mv().stream().filter(hit).toList();
+        List<Map<String, Object>> win = snap.window().stream().filter(hit).toList();
+
+        // Level 1: toko -> per brand, brand -> per toko
+        List<String> keys = dStore.isEmpty() ? List.of("store_no", "store_code") : List.of("dept_name3", "class_name");
+        Map<String, Map<String, Object>> winByKey = new HashMap<>();
+        for (Map<String, Object> w : groupWindow(win, keys)) winByKey.put(joinKey(w, keys), w);
+        List<Map<String, Object>> lvl = aggTable(sub, keys, snap.days());
+        for (Map<String, Object> r : lvl) {
+            Map<String, Object> w = winByKey.getOrDefault(joinKey(r, keys), Map.of());
+            double wCost = num(w.get("old_cost"));
+            double eomCost = num(r.get("eom_cost"));
+            if (dStore.isEmpty()) r.put("store_name", sname(str(r.get("store_no"))));
+            r.put("w_rows", (int) num(w.get("old_rows")));
+            r.put("w_q", num(w.get("old_q")));
+            r.put("w_cost", wCost);
+            r.put("w_pct", eomCost != 0 ? wCost / eomCost : 0.0);
+        }
+
+        // Level 2: SKU x toko
+        List<String> skuKeys = List.of("store_no", "store_code", "sku_no", "sku_desc", "dept_name3", "class_name");
+        List<String> idKeys = List.of("store_no", "sku_no");
+        Map<String, Map<String, Object>> winBySku = new HashMap<>();
+        for (Map<String, Object> w : win) winBySku.put(joinKey(w, idKeys), w);
+        Map<String, Map<String, Object>> mvBySku = new HashMap<>();
+        for (Map<String, Object> m : sub) mvBySku.put(joinKey(m, idKeys), m);
+        List<Map<String, Object>> rows = aggTable(sub, skuKeys, snap.days());
+        for (Map<String, Object> r : rows) {
+            String k = joinKey(r, idKeys);
+            Map<String, Object> w = winBySku.getOrDefault(k, Map.of());
+            r.put("old_q", num(w.get("old_q")));
+            r.put("old_cost", num(w.get("old_cost")));
+            Map<String, Object> m = mvBySku.getOrDefault(k, Map.of());
+            r.put("dis", m.get("dis"));
+            r.put("recd", m.get("_recv_last") != null ? m.get("_recv_last").toString() : null);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("lvl", lvl);
+        out.put("rows", rows);
+        return out;
+    }
+
+    private static String joinKey(Map<String, Object> r, List<String> keys) {
+        StringBuilder sb = new StringBuilder();
+        for (String k : keys) sb.append(str(r.get(k))).append('|');
+        return sb.toString();
     }
 
     private String buildWinKey(Map<String, String> f, Map<String, Object> meta) {

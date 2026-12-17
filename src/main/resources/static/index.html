@@ -360,13 +360,15 @@ const wLab=W=>`Tanpa sales ${W.start_label} s/d ${W.asof_label||W.asof}${W.age_m
 function wTot(rows){const t=sumRows(rows,['eom_cost','old_rows','old_cost','old_q','new_cost','in_q','in_po','in_ist','out_q','po_cost','po_rows','eom_q']);t.pct=opRole()?(t.eom_q?t.old_q/t.eom_q:0):(t.eom_cost?t.old_cost/t.eom_cost:0);return t}
 function sumRows(rows,keys){const t={};keys.forEach(k=>t[k]=rows.reduce((a,r)=>a+(r[k]||0),0));return t}
 // ---- drill-down Stok Tanpa Sales ----
-let DR={}, WD={b:{},s:{},sb:{}};
+let DR={}, WD={b:{},s:{},sb:{},wbs:{},ms:{},msb:{},mb:{},mbs:{}};
 const drKey=o=>Object.entries(o).map(([k,v])=>k+'='+v).join('&');
 const sid=k=>'d'+Array.from(k).reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7).toString(36);
-async function fetchDrill(o){const k=drKey(o);if(DR[k])return;DR[k]={loading:1};
-  try{const r=await fetch('/api/windrill?'+qs()+'&'+new URLSearchParams(o).toString());const j=await r.json();DR[k]=r.ok?j:{error:j.error||'gagal'};}catch(e){DR[k]={error:String(e)}}
-  if(TAB==='dead')renderTab();}
-function drillGet(o){const k=drKey(o);if(!DR[k]){fetchDrill(o);return{loading:1}}return DR[k]}
+async function fetchDrill(o,ep='windrill'){const k=ep+':'+drKey(o);if(DR[k])return;DR[k]={loading:1};
+  try{const r=await fetch('/api/'+ep+'?'+qs()+'&'+new URLSearchParams(o).toString());const j=await r.json();DR[k]=r.ok?j:{error:j.error||'gagal'};}catch(e){DR[k]={error:String(e)}}
+  if(['dead','brand','store'].includes(TAB))renderTab();}
+function drillGet(o,ep='windrill'){const k=ep+':'+drKey(o);if(!DR[k]){fetchDrill(o,ep);return{loading:1}}return DR[k]}
+const anyOpen=(...g)=>g.some(n=>Object.values(WD[n]).some(x=>x));
+const dStat=(x,ncol,what)=>x.loading?subRow(ncol,`<span class="note">Memuat ${what}…</span>`):x.error?subRow(ncol,`<span class="neg">${esc(x.error)}</span>`):null;
 const W_FLOW=[{k:'in_q',t:'Masuk periode',f:n0},{k:'in_po',t:'↳ dari PO',f:(v,r)=>v>0&&r?`<span class="pill warn">${n0(v)}</span>`:n0(v)},{k:'in_ist',t:'↳ IST masuk',f:n0},{k:'out_q',t:'Keluar non-sales',f:n0}];
 function skuTable(id,rows,withStore,W){
   const cols=[...(withStore?[{k:'store_code',t:'Toko',l:1}]:[]),{k:'sku_no',t:'SKU',l:1},{k:'sku_desc',t:'Deskripsi',l:1},
@@ -378,8 +380,37 @@ function skuTable(id,rows,withStore,W){
 }
 function subRow(ncol,html){return `<tr class="sub"><td colspan="${ncol}" class="l">${html}</td></tr>`}
 function drillBrandAfter(W,ncol){return r=>{const o={d_dept:r.dept_name3,d_brand:r.class_name},k=drKey(o);if(!WD.b[k])return'';
-  const x=drillGet(o);if(x.loading)return subRow(ncol,'<span class="note">Memuat SKU…</span>');if(x.error)return subRow(ncol,`<span class="neg">${esc(x.error)}</span>`);
-  return subRow(ncol,`<div class="h3">${esc(r.class_name)} · ${n0(x.rows.length)} SKU×toko tanpa sales (termasuk yang masuk setelah tgl mulai)</div>`+skuTable(sid('b'+k),x.rows,true,W))}}
+  const x=drillGet(o);const st=dStat(x,ncol,'toko');if(st)return st;
+  const scols=[{k:'store_code',t:'Toko',l:1,f:(v,b)=>b?`<a class="drl" data-wbs="${esc(r.dept_name3)}|${esc(r.class_name)}|${esc(v)}">${esc(v)}</a> <span style="color:var(--text-muted)">${esc(b.store_name||'')}</span>`:esc(v)},
+    {k:'eom_cost',t:'Stok @Cost',f:rp},{k:'old_rows',t:'SKU×toko tanpa sales',f:n0},{k:'old_cost',t:'Tanpa sales @Cost',f:rp},...opQty([['eom_q','Stok (pcs)'],['old_q','Qty tanpa sales']]),{k:'pct',t:'% stok',f:pct},...W_FLOW];
+  const after=b=>{const kk=r.dept_name3+'|'+r.class_name+'|'+b.store_code;if(!WD.wbs[kk])return'';
+    const rows=x.rows.filter(z=>z.store_code===b.store_code);
+    return subRow(scols.length,`<div class="h3">${esc(r.class_name)} di ${esc(b.store_code)} · ${n0(rows.length)} SKU tanpa sales (termasuk yang masuk setelah tgl mulai)</div>`+skuTable(sid('wbs'+kk),rows,false,W))};
+  return subRow(ncol,`<div class="h3">${esc(r.class_name)} · per toko (klik toko untuk SKU)</div>`+table(sid('b'+k),scols,x.stores||[],{sort:'old_cost',total:wTot(x.stores||[]),after}))}}
+// ---- drill-down tab Per Toko / Per Brand (periode aktif) ----
+function mvSkuTable(id,rows,withStore){
+  const cols=[...(withStore?[{k:'store_code',t:'Toko',l:1}]:[]),{k:'sku_no',t:'SKU',l:1},{k:'sku_desc',t:'Deskripsi',l:1},
+    {k:'bom',t:'BOM',f:n0,neg:1},{k:'po',t:'PO',f:n0},{k:'ist_net',t:'IST net',f:n0},{k:'sales',t:'Sales',f:n0},{k:'eom',t:'EOM qty',f:n0,neg:1},
+    {k:'eom_cost',t:'EOM @Cost',f:rp},{k:'eom_rtl',t:'EOM @Retail',f:rp},{k:'st',t:'Sell-thru',f:pct},{k:'woc',t:'WOC',f:v=>v==null?'∞':String(v).replace('.',',')},
+    {k:'old_q',t:'Qty tanpa sales',f:n0},{k:'old_cost',t:'Tanpa sales @Cost',f:rp},{k:'recd',t:'Terima terakhir',l:1,f:v=>v||'–'},{k:'dis',t:'Hari di toko',f:(v,r)=>r?(v==null?'–':n0(v)):''}];
+  const t=sumRows(rows,['bom','po','ist_net','sales','eom','eom_cost','eom_rtl','old_q','old_cost']);
+  const av=t.bom+t.po+Math.max(0,t.ist_net);t.st=av>0?t.sales/av:0;const wk=t.sales/D.kpi.days*7;t.woc=wk>0?Math.round(t.eom/wk*10)/10:null;
+  return '<div class="skuw">'+table(id,cols,rows,{sort:'eom_cost',total:t})+'</div>';
+}
+function mvStoreAfter(ncol){return r=>{const o={d_store:r.store_code},k=drKey(o);if(!WD.ms[k])return'';
+  const x=drillGet(o,'mvdrill');const st=dStat(x,ncol,'brand');if(st)return st;
+  const bc=aggCols([{k:'dept_name3',t:'Dept',l:1},{k:'class_name',t:'Brand / Class',l:1,f:(v,b)=>b?`<a class="drl" data-msb="${esc(r.store_code)}|${esc(b.dept_name3)}|${esc(v)}">${esc(v)}</a>`:esc(v)}]);
+  const after=b=>{const kk=r.store_code+'|'+b.dept_name3+'|'+b.class_name;if(!WD.msb[kk])return'';
+    const rows=x.rows.filter(z=>z.class_name===b.class_name&&z.dept_name3===b.dept_name3);
+    return subRow(bc.length,`<div class="h3">${esc(b.class_name)} di ${esc(r.store_code)} · ${n0(rows.length)} SKU</div>`+mvSkuTable(sid('msb'+kk),rows,false))};
+  return subRow(ncol,`<div class="h3">${esc(r.store_code)} ${esc(r.store_name||'')} · per brand (klik brand untuk SKU)</div>`+table(sid('ms'+k),bc,x.lvl,{sort:'eom_cost',total:aggTotal(x.lvl),after}))}}
+function mvBrandAfter(ncol){return r=>{const o={d_dept:r.dept_name3,d_brand:r.class_name},k=drKey(o);if(!WD.mb[k])return'';
+  const x=drillGet(o,'mvdrill');const st=dStat(x,ncol,'toko');if(st)return st;
+  const sc=aggCols([{k:'store_code',t:'Toko',l:1,f:(v,b)=>b?`<a class="drl" data-mbs="${esc(r.dept_name3)}|${esc(r.class_name)}|${esc(v)}">${esc(v)}</a> <span style="color:var(--text-muted)">${esc(b.store_name||'')}</span>`:esc(v)}]);
+  const after=b=>{const kk=r.dept_name3+'|'+r.class_name+'|'+b.store_code;if(!WD.mbs[kk])return'';
+    const rows=x.rows.filter(z=>z.store_code===b.store_code);
+    return subRow(sc.length,`<div class="h3">${esc(r.class_name)} di ${esc(b.store_code)} · ${n0(rows.length)} SKU</div>`+mvSkuTable(sid('mbs'+kk),rows,false))};
+  return subRow(ncol,`<div class="h3">${esc(r.class_name)} · per toko (klik toko untuk SKU)</div>`+table(sid('mb'+k),sc,x.lvl,{sort:'eom_cost',total:aggTotal(x.lvl),after}))}}
 function drillStoreAfter(W,ncol){return r=>{const o={d_store:r.store_code},k=drKey(o);if(!WD.s[k])return'';
   const x=drillGet(o);if(x.loading)return subRow(ncol,'<span class="note">Memuat brand…</span>');if(x.error)return subRow(ncol,`<span class="neg">${esc(x.error)}</span>`);
   const bcols=[{k:'class_name',t:'Brand',l:1,f:(v,b)=>b?`<a class="drl" data-sb="${esc(r.store_code)}|${esc(b.dept_name3)}|${esc(v)}">${esc(v)}</a>`:esc(v)},
@@ -392,6 +423,9 @@ function bindDrill(el){
   el.querySelectorAll('a.drl[data-b]').forEach(a=>a.onclick=e=>{e.stopPropagation();const [d,b]=a.dataset.b.split('|');const k=drKey({d_dept:d,d_brand:b});WD.b[k]=!WD.b[k];renderTab();});
   el.querySelectorAll('a.drl[data-s]').forEach(a=>a.onclick=e=>{e.stopPropagation();const k=drKey({d_store:a.dataset.s});WD.s[k]=!WD.s[k];renderTab();});
   el.querySelectorAll('a.drl[data-sb]').forEach(a=>a.onclick=e=>{e.stopPropagation();const k=a.dataset.sb;WD.sb[k]=!WD.sb[k];renderTab();});
+  [['wbs','wbs'],['msb','msb'],['mbs','mbs']].forEach(([attr,g])=>el.querySelectorAll(`a.drl[data-${attr}]`).forEach(a=>a.onclick=e=>{e.stopPropagation();const k=a.dataset[attr];WD[g][k]=!WD[g][k];renderTab();}));
+  el.querySelectorAll('a.drl[data-ms]').forEach(a=>a.onclick=e=>{e.stopPropagation();const k=drKey({d_store:a.dataset.ms});WD.ms[k]=!WD.ms[k];renderTab();});
+  el.querySelectorAll('a.drl[data-mb]').forEach(a=>a.onclick=e=>{e.stopPropagation();const [d,b]=a.dataset.mb.split('|');const k=drKey({d_dept:d,d_brand:b});WD.mb[k]=!WD.mb[k];renderTab();});
 }
 const exportBtn=n=>`<button onclick="location.href='/api/export/${n}?${qs()}'">⤓ Download Excel</button>`;
 
@@ -417,11 +451,15 @@ function aggTotal(rows){const t=sumRows(rows,['bom','po','ist_net','sales','eom'
 function renderTab(){
   const el=$('#tabBody'),h=D.health;
   if(TAB==='brand'){
-    el.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="note" style="margin:0">WOC = EOM ÷ rata-rata sales mingguan periode ini. Klik judul kolom untuk sort.</span> ${winNote()}<span class="grow"></span>${exportBtn('brand')}</div>`+
-      (()=>{const R=withWin(D.by_brand,'brand');return table('tb',aggCols([{k:'dept_name3',t:'Dept',l:1},{k:'class_name',t:'Brand / Class',l:1}]),R,{sort:'eom_cost',total:aggTotal(R)})})();
+    el.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="note" style="margin:0">WOC = EOM ÷ rata-rata sales mingguan periode ini. Klik judul kolom untuk sort, klik nama brand untuk lihat toko &amp; SKU.</span> ${winNote()}<span class="grow"></span>${exportBtn('brand')}</div>`+
+      (()=>{const R=withWin(D.by_brand,'brand');const c=aggCols([{k:'dept_name3',t:'Dept',l:1},{k:'class_name',t:'Brand / Class',l:1,f:(v,r)=>r?`<a class="drl" data-mb="${esc(r.dept_name3)}|${esc(v)}">${esc(v)}</a>`:esc(v)}]);
+        return `<div class="${anyOpen('mb')?'drillopen':''}">`+table('tb',c,R,{sort:'eom_cost',total:aggTotal(R),after:mvBrandAfter(c.length)})+'</div>'})();
+    bindDrill(el);
   } else if(TAB==='store'){
-    el.innerHTML=`<div class="row" style="margin-bottom:10px">${winNote()}<span class="grow"></span>${exportBtn('store')}</div>`+
-      (()=>{const R=withWin(D.by_store,'store');return table('ts',aggCols([{k:'store_code',t:'Toko',l:1,f:(v,r)=>r?`<b>${esc(v)}</b> <span style="color:var(--text-muted)">${esc(r.store_name||'')}</span>`:esc(v)}]),R,{sort:'eom_cost',total:aggTotal(R)})})();
+    el.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="note" style="margin:0">Klik kode toko untuk lihat brand &amp; SKU.</span> ${winNote()}<span class="grow"></span>${exportBtn('store')}</div>`+
+      (()=>{const R=withWin(D.by_store,'store');const c=aggCols([{k:'store_code',t:'Toko',l:1,f:(v,r)=>r?`<a class="drl" data-ms="${esc(v)}">${esc(v)}</a> <span style="color:var(--text-muted)">${esc(r.store_name||'')}</span>`:esc(v)}]);
+        return `<div class="${anyOpen('ms')?'drillopen':''}">`+table('ts',c,R,{sort:'eom_cost',total:aggTotal(R),after:mvStoreAfter(c.length)})+'</div>'})();
+    bindDrill(el);
   } else if(TAB==='neg'){
     window._open=window._open||{};
     el.innerHTML=`<div class="row" style="margin-bottom:10px"><span class="note" style="margin:0">Stok akhir negatif = sistem mencatat barang terjual/keluar lebih banyak dari yang ada. Umumnya penerimaan belum diinput, salah toko/SKU saat input, atau negatif lama yang tidak pernah di-adjust (<span class="pill warn">BOM negatif</span>). Klik SKU untuk melihat dokumen.</span><span class="grow"></span>${exportBtn('neg')}</div>`+
@@ -488,7 +526,7 @@ function renderTab(){
         <p class="note" style="margin:0 0 12px">${W.age_mode==='all'?`Tanpa sales (semua) = <b>semua qty</b> SKU×toko yang <b>tidak ada sales satu pcs pun</b> dari ${esc(W.start_label)} s/d ${W.asof_label||W.asof}, termasuk barang yang baru datang.`
   :`Tanpa sales = qty SKU×toko yang <b>tidak ada sales satu pcs pun</b> dari ${esc(W.start_label)} s/d ${W.asof_label||W.asof} dan <b>sudah lebih dari ${W.thr} hari di toko</b> per ${W.asof_label||W.asof}: stok dari BOM ${esc(W.start_label)} (di toko sepanjang ${W.days} hari) ditambah barang yang masuk setelahnya tapi sudah >${W.thr} hari (dari tanggal terima terakhir). Barang yang baru ≤${W.thr} hari dipisahkan.`}</p>
         <div class="wstack ${Object.values(WD.b).some(x=>x)||Object.values(WD.s).some(x=>x)?'drillopen':''}"><div><div class="h2">Per Toko <span class="note" style="font-weight:400">· klik toko untuk lihat brand &amp; SKU</span></div>${(()=>{const c=[{k:'store_code',t:'Toko',l:1,f:(v,r)=>r?`<a class="drl" data-s="${esc(v)}">${esc(v)}</a> <span style="color:var(--text-muted)">${esc(r.store_name||'')}</span>`:esc(v)},{k:'eom_cost',t:'Stok @Cost',f:rp},{k:'old_rows',t:'SKU×toko tanpa sales',f:n0},{k:'old_cost',t:'Tanpa sales @Cost',f:rp},...opQty([['eom_q','Stok (pcs)'],['old_q','Qty tanpa sales']]),{k:'pct',t:'% stok',f:pct},...W_FLOW];return table('tws',c,W.by_store,{sort:'old_cost',total:wTot(W.by_store),after:drillStoreAfter(W,c.length)})})()}</div>
-        <div><div class="h2">Per Brand <span class="note" style="font-weight:400">· klik nama brand untuk lihat SKU</span></div>${(()=>{const c=[{k:'class_name',t:'Brand',l:1,f:(v,r)=>r?`<a class="drl" data-b="${esc(r.dept_name3)}|${esc(v)}">${esc(v)}</a>`:esc(v)},{k:'eom_cost',t:'Stok @Cost',f:rp},{k:'old_rows',t:'SKU×toko tanpa sales',f:n0},{k:'old_cost',t:'Tanpa sales @Cost',f:rp},...opQty([['eom_q','Stok (pcs)'],['old_q','Qty tanpa sales']]),{k:'pct',t:'% stok',f:pct},...W_FLOW];return table('twb',c,W.by_brand,{sort:'old_cost',total:wTot(W.by_brand),after:drillBrandAfter(W,c.length)})})()}</div></div>
+        <div><div class="h2">Per Brand <span class="note" style="font-weight:400">· klik nama brand untuk lihat toko &amp; SKU</span></div>${(()=>{const c=[{k:'class_name',t:'Brand',l:1,f:(v,r)=>r?`<a class="drl" data-b="${esc(r.dept_name3)}|${esc(v)}">${esc(v)}</a>`:esc(v)},{k:'eom_cost',t:'Stok @Cost',f:rp},{k:'old_rows',t:'SKU×toko tanpa sales',f:n0},{k:'old_cost',t:'Tanpa sales @Cost',f:rp},...opQty([['eom_q','Stok (pcs)'],['old_q','Qty tanpa sales']]),{k:'pct',t:'% stok',f:pct},...W_FLOW];return table('twb',c,W.by_brand,{sort:'old_cost',total:wTot(W.by_brand),after:drillBrandAfter(W,c.length)})})()}</div></div>
         <p class="note" style="margin:8px 0 0"><b>Masuk periode</b> = PO + IST masuk + adjustment plus sejak ${esc(W.start_label)}, <b>Keluar non-sales</b> = IST keluar + retur vendor (DO) + write-off + adjustment minus — dihitung pada SKU×toko yang tanpa sales. <span class="pill warn">angka</span> = ada PO masuk ke SKU×toko yang belum terjual sama sekali di periode ini. Per baris: BOM + masuk − keluar − sales = stok sekarang.</p>
         <div class="row" style="margin:16px 0 10px"><div class="h2" style="margin:0">Detail SKU×toko (top 800 menurut nilai)</div><span class="grow"></span>${exportBtn('win')}</div>`+
         table('twd',[{k:'store_code',t:'Toko',l:1},{k:'sku_no',t:'SKU',l:1},{k:'sku_desc',t:'Deskripsi',l:1},{k:'class_name',t:'Brand',l:1},

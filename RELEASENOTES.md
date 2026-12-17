@@ -4,6 +4,7 @@
 
 - **Proteksi `@Cost` role Operation**: nilai cost tidak lagi dikirim ke browser. Sebelumnya masih ada di respons `/api/data` dan `/api/windrill`, jawaban *Tanya Data*, serta kartu di tab *Stok Tanpa Sales* dan *Cover vs Lead Time*. Penggantinya adalah qty.
 - **Ganti user di browser yang sama**: data, *drill-down*, dan percakapan *Tanya Data* user sebelumnya dibersihkan saat logout/login.
+- **Drill-down Per Toko dan Per Brand** (dari v1.5 Python): toko → brand → SKU, dan brand → toko → SKU. Di tab *Stok Tanpa Sales*, klik brand sekarang brand → toko → SKU.
 - Export `replbrand` bertambah kolom `excess_qty`.
 
 ---
