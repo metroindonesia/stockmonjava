@@ -134,7 +134,7 @@ public class AnalyticsService {
             String key = str(r.get("store_no")) + "|" + str(r.get("sku_no"));
             String type = zfill2(str(r.get("type")));
             dtPivot.computeIfAbsent(key, k -> new HashMap<>())
-                    .merge(type, num(r.get("qty")), Double::sum);
+                    .merge(type, num(r.get("qty")), (a, b) -> (a == null ? 0.0 : a) + (b == null ? 0.0 : b));
         }
 
         Map<String, Map<String, Object>> mvMap = new HashMap<>();
@@ -228,7 +228,7 @@ public class AnalyticsService {
                 if ("09".equals(t)) aftSales += q;
                 if ("02".equals(t)) aftPo += q;
                 String k = str(r.get("store_no")) + "|" + str(r.get("sku_no"));
-                aftPivot.computeIfAbsent(k, x -> new HashMap<>()).merge(t, q, Double::sum);
+                aftPivot.computeIfAbsent(k, x -> new HashMap<>()).merge(t, q, (a, b) -> (a == null ? 0.0 : a) + (b == null ? 0.0 : b));
             }
         }
 
@@ -940,7 +940,7 @@ public class AnalyticsService {
         for (Map<String, Object> r : hist) {
             String k = str(r.get("store_no")) + "|" + str(r.get("sku_no"));
             salesPivot.computeIfAbsent(k, x -> new HashMap<>())
-                    .merge(str(r.get("period")), num(r.get("sales")), Double::sum);
+                    .merge(str(r.get("period")), num(r.get("sales")), (a, b) -> (a == null ? 0.0 : a) + (b == null ? 0.0 : b));
         }
 
         boolean hasDates = false;
@@ -1185,7 +1185,7 @@ public class AnalyticsService {
 
         Map<String, Double> histSales = new HashMap<>();
         for (Map<String, Object> r : hist) {
-            histSales.merge(str(r.get("store_no")) + "|" + str(r.get("sku_no")), num(r.get("sales")), Double::sum);
+            histSales.merge(str(r.get("store_no")) + "|" + str(r.get("sku_no")), num(r.get("sales")), (a, b) -> (a == null ? 0.0 : a) + (b == null ? 0.0 : b));
         }
 
         Map<String, double[]> ltMap = new HashMap<>();
@@ -1306,7 +1306,7 @@ public class AnalyticsService {
                 ordQty += num(d.get("order_qty"));
                 ordCost += num(d.get("order_cost"));
                 excCost += num(d.get("excess_cost"));
-                stCounts.merge(str(d.get("status")), 1, Integer::sum);
+                stCounts.merge(str(d.get("status")), 1, (a, b) -> (a == null ? 0 : a) + (b == null ? 0 : b));
             }
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("dept_name3", first.get("dept_name3"));
@@ -1417,7 +1417,7 @@ public class AnalyticsService {
             String p = str(r.get("period"));
             String k = str(r.get("store_no")) + "|" + str(r.get("sku_no"));
             if (start.equals(p)) {
-                bomStartMap.merge(k, num(r.get("bom")), Double::sum);
+                bomStartMap.merge(k, num(r.get("bom")), (a, b) -> (a == null ? 0.0 : a) + (b == null ? 0.0 : b));
             }
             if (p.compareTo(start) >= 0 && p.compareTo(period) <= 0) {
                 double[] hw = hwMap.computeIfAbsent(k, x -> new double[7]);
@@ -1723,7 +1723,7 @@ public class AnalyticsService {
     }
 
     private String latestPeriod(List<Map<String, Object>> mv) {
-        return mv.stream().map(r -> str(r.get("period"))).max(String::compareTo).orElse("202612");
+        return mv.stream().map(r -> str(r.get("period"))).max((a, b) -> (a == null ? "" : a).compareTo(b == null ? "" : b)).orElse("202612");
     }
 
     private static class PoAgg {
