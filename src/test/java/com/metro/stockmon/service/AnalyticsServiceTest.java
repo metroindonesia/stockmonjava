@@ -83,6 +83,17 @@ class AnalyticsServiceTest {
         assertNotNull(res.get("by_brand"));
         assertNotNull(res.get("by_store"));
 
+        // Drill-down Per Toko / Per Brand harus cocok dengan baris induknya
+        for (Map<String, String> q : List.of(Map.of("d_store", "MPI"), Map.of("d_dept", "PARFUME", "d_brand", "LANCOME"))) {
+            Map<String, Object> drill = analyticsService.buildMvdrill(st, q);
+            for (String level : List.of("lvl", "rows")) {
+                List<Map<String, Object>> rows = (List<Map<String, Object>>) drill.get(level);
+                assertEquals(1, rows.size());
+                assertEquals(12.0, rows.get(0).get("eom"));
+                assertEquals(6_000_000.0, rows.get(0).get("eom_cost"));
+            }
+        }
+
         // 2. If user already has cached SQLite data in ./data, verify it builds cleanly too!
         Path dataDir = Path.of("./data");
         if (Files.isDirectory(dataDir)) {

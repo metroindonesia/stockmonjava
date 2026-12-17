@@ -39,7 +39,7 @@ Dokumen ini adalah referensi utama dan instruksi kerja bagi AI Coding Agent maup
    - Jangan menyimpan data stok, hasil perhitungan, atau cache *drill-down* di field `static` atau *singleton* Spring Service yang dipakai bersama lintas user. Simpan state per user hanya di dalam `UserStockState` yang dikelola oleh `CacheService.getState(username)`.
 5. **KONSISTENSI PROTEKSI ROLE `Operation` (PENYEMBUNYIAN `@Cost`)**
    - Pengguna dengan role `Operation` tidak boleh melihat nilai harga pokok (`@Cost`).
-   - Setiap penambahan kolom tabel, kartu KPI, atau *export* baru yang mengandung unsur harga pokok (`cost`, `c_*`, `ns*`) wajib difilter untuk role `Operation` baik di frontend (`index.html`) maupun di backend (`DashboardController.isCostColumn()`).
+   - Setiap penambahan kolom tabel, kartu KPI, atau *export* baru yang mengandung unsur harga pokok (`cost`, `c_*`, `ns*`) wajib difilter untuk role `Operation` baik di frontend (`index.html`) maupun di backend. Aturan kolom ada di `CostFilter.isCostKey()`; setiap endpoint data baru wajib dibungkus `DashboardController.forRole()`.
 6. **KOMPATIBILITAS LINUX HEADLESS & `/tmp` NOEXEC**
    - Pertahankan pengaturan `java.awt.headless=true` (dibutuhkan Apache POI) dan `org.sqlite.tmpdir` ke `<APP_DATA_DIR>/tmp` di `StockMonApplication.java` agar ekstraksi native library `sqlite-jdbc` tidak gagal pada server Linux yang me-mount `/tmp` dengan opsi `noexec`.
 
@@ -72,6 +72,7 @@ stockmonjava/
     │   │   │   └── UserStockState.java               # State data in-memory per user (mv, dt, lr, pol, meta, busy, msg, winFull*)
     │   │   ├── service/
     │   │   │   ├── AuthService.java                  # Autentikasi BCrypt, session token in-memory, lockout, CRUD user di auth.db
+    │   │   │   ├── CostFilter.java                   # Buang field cost dari payload untuk role Operation
     │   │   │   ├── CacheService.java                 # Load & save UserStockState ke ./data/stock_cache_<username>.db
     │   │   │   ├── StockDataService.java             # Penarikan async Informix (Virtual Thread + retry lock) & parser Import Excel
     │   │   │   └── AnalyticsService.java             # Mesin kalkulasi utama seluruh KPI, rollback as-of, & 8 modul analitik
@@ -171,6 +172,7 @@ Seluruh endpoint berada di bawah prefix `/api` dan menggunakan cookie `msm_sess`
   - Tanggal posisi mundur: `asof` (`YYYY-MM-DD` di dalam bulan aktif).
   - Parameter kalkulasi: `cycle` (default `2` mgg), `safety` (default `1` mgg), `over` (default `12` mgg), `new1` (default `14` hr), `new2` (default `30` hr), `win` (`month` atau `YYYYMM` awal jendela BOM), `wage` (`30` atau `all`).
 - `GET /api/windrill` — Mengambil rincian *drill-down* SKU×toko dan agregasi sub-brand pada tab *Stok Tanpa Sales* (jendela lintas bulan) dengan parameter tambahan `d_store`, `d_brand`, `d_dept`. Memanfaatkan cache in-memory `st.winFullNos` dan `st.winFullAll` berdasarkan `st.winKey`.
+- `GET /api/mvdrill` — *Drill-down* tab *Per Toko* (`d_store`: toko → brand → SKU) dan *Per Brand* (`d_dept` + `d_brand`: brand → toko → SKU) untuk periode aktif. Mengembalikan `lvl` dan `rows`; memakai `UserStockState.drill` dari perhitungan terakhir.
 - `GET /api/export/{name}` — Mengunduh tabel aktif dalam format `.xlsx` (menggunakan Apache POI), meneruskan seluruh query params filter aktif. Nilai `{name}` yang didukung:
   `brand`, `store`, `neg`, `dead`, `win`, `repl`, `replbrand`, `agingbrand`, `agingstore`, `lag`, `ltbrand`, `ltstore`, `health`.
 
@@ -252,7 +254,7 @@ Ketika mengembangkan fitur atau modul analitik baru, ikuti urutan kerja berikut:
    - Pastikan filter *cascading* (`filt()`) dan perhitungan tanggal posisi mundur (`rollback()`) ikut diterapkan secara konsisten.
 3. **Dukungan Export Excel & RBAC**:
    - Tambahkan `case "<nama_export>"` baru pada `DashboardController.exportExcel()`.
-   - Periksa penamaan key kolom: kolom internal yang tidak boleh diekspor harus diawali `_` (underscore), dan kolom bernilai harga pokok harus terdeteksi oleh `isCostColumn()` agar otomatis tersembunyi bagi role `Operation`.
+   - Periksa penamaan key kolom: kolom internal yang tidak boleh diekspor harus diawali `_` (underscore), dan kolom bernilai harga pokok harus terdeteksi oleh `CostFilter.isCostKey()` agar otomatis tersembunyi bagi role `Operation`.
 4. **Pembaruan Frontend SPA (`index.html`)**:
    - Pertahankan variabel CSS (`--bg`, `--surface-1`, `--text-primary`, dll.) agar tampilan otomatis mendukung **Dark Mode** dan `@media print` (**A4 Landscape**).
    - Gunakan helper `esc()` saat menyisipkan teks dinamis ke HTML untuk mencegah XSS, serta helper `n0()`, `rp()`, dan `pct()` untuk format angka Indonesia (`id-ID`).
@@ -266,8 +268,9 @@ Ketika mengembangkan fitur atau modul analitik baru, ikuti urutan kerja berikut:
 
 Berikut adalah beberapa area teknis yang patut diperhatikan apabila diminta mengembangkan tahap selanjutnya:
 
-1. **Sanitasi `@Cost` di Tingkat Payload API & Panel *Tanya Data***:
-   - Saat ini penyembunyian `@Cost` untuk role `Operation` diterapkan pada tabel/KPI UI (`index.html`) dan file unduhan `/api/export/{name}`, namun endpoint `/api/data`, `/api/windrill`, dan teks jawaban panel *💬 Tanya Data* (`qaAnswer`) masih memuat angka `@Cost` apabila dipanggil. Untuk pengamanan RBAC penuh, tambahkan pembersihan field cost di level backend (`DashboardController`) ketika `sess.role == UserRole.Operation` dan sesuaikan tampilan `qaAnswer()` untuk role `Operation`.
+1. **Sanitasi `@Cost` di Tingkat Payload API & Panel *Tanya Data*** — *selesai (v1.1.0)*:
+   - `/api/data`, `/api/windrill`, dan `/api/mvdrill` melewati `CostFilter.strip()` untuk role `Operation`; kartu dan *Tanya Data* memakai qty. Persentase tanpa sales untuk role ini berbasis qty, bukan cost.
+   - Belum ditangani: sesi yang sedang aktif tetap memakai role lama sampai user logout, walau role-nya diubah atau akunnya dinonaktifkan di *User Management*.
 2. **Persistensi Session Autentikasi**:
    - Token sesi (`sessions`) dan pencatat gagal login (`attempts`) di `AuthService` saat ini disimpan di memori (`ConcurrentHashMap`), sehingga restart aplikasi akan me-logout seluruh user. Jika dibutuhkan sesi yang tahan *restart*, simpan sesi ke tabel `sessions` di `auth.db`.
 3. **Tombol Uji Koneksi Informix di UI**:
