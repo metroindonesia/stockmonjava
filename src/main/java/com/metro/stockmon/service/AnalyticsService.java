@@ -1266,7 +1266,7 @@ public class AnalyticsService {
         List<Map<String, Object>> summary = new ArrayList<>();
         for (String st : statusOrder) {
             int cnt = 0;
-            double sEom = 0, sEomCost = 0, sOrdQty = 0, sOrdCost = 0, sExcCost = 0;
+            double sEom = 0, sEomCost = 0, sOrdQty = 0, sOrdCost = 0, sExcCost = 0, sExcQty = 0;
             for (Map<String, Object> d : activeRows) {
                 if (!st.equals(d.get("status"))) continue;
                 cnt++;
@@ -1275,6 +1275,7 @@ public class AnalyticsService {
                 sOrdQty += num(d.get("order_qty"));
                 sOrdCost += num(d.get("order_cost"));
                 sExcCost += num(d.get("excess_cost"));
+                sExcQty += num(d.get("excess_qty"));
             }
             Map<String, Object> sm = new LinkedHashMap<>();
             sm.put("status", st);
@@ -1283,6 +1284,7 @@ public class AnalyticsService {
             sm.put("eom_cost", sEomCost);
             sm.put("order_qty", sOrdQty);
             sm.put("order_cost", sOrdCost);
+            sm.put("excess_qty", sExcQty);
             sm.put("excess_cost", sExcCost);
             summary.add(sm);
         }
@@ -1297,7 +1299,7 @@ public class AnalyticsService {
             Map<String, Object> first = g.get(0);
             String cls = str(first.get("class_name"));
             double[] ltv = ltMap.get(cls);
-            double wk = 0, eom = 0, eomCost = 0, ordQty = 0, ordCost = 0, excCost = 0;
+            double wk = 0, eom = 0, eomCost = 0, ordQty = 0, ordCost = 0, excCost = 0, excQty = 0;
             Map<String, Integer> stCounts = new HashMap<>();
             for (Map<String, Object> d : g) {
                 wk += num(d.get("wk"));
@@ -1306,6 +1308,7 @@ public class AnalyticsService {
                 ordQty += num(d.get("order_qty"));
                 ordCost += num(d.get("order_cost"));
                 excCost += num(d.get("excess_cost"));
+                excQty += num(d.get("excess_qty"));
                 stCounts.merge(str(d.get("status")), 1, (a, b) -> (a == null ? 0 : a) + (b == null ? 0 : b));
             }
             Map<String, Object> r = new LinkedHashMap<>();
@@ -1320,6 +1323,7 @@ public class AnalyticsService {
             r.put("eom_cost", eomCost);
             r.put("order_qty", ordQty);
             r.put("order_cost", ordCost);
+            r.put("excess_qty", excQty);
             r.put("excess_cost", excCost);
             for (String k : statusOrder) r.put("n_" + k, stCounts.getOrDefault(k, 0));
             brands.add(r);
@@ -1438,7 +1442,7 @@ public class AnalyticsService {
         List<Map<String, Object>> fullNos = new ArrayList<>();
 
         int kpiOldRows = 0, kpiPoRows = 0;
-        double kpiOldQ = 0, kpiInQ = 0, kpiInPo = 0, kpiPoCost = 0, kpiOldCost = 0, kpiNewCost = 0, totCost = 0;
+        double kpiOldQ = 0, kpiInQ = 0, kpiInPo = 0, kpiPoCost = 0, kpiOldCost = 0, kpiNewCost = 0, kpiNewQ = 0, totCost = 0, totQ = 0;
 
         for (Map<String, Object> m : mv) {
             String sno = str(m.get("store_no"));
@@ -1499,6 +1503,8 @@ public class AnalyticsService {
             kpiOldCost += oldCost;
             kpiNewCost += newCost;
             totCost += eomCost;
+            kpiNewQ += newQ;
+            totQ += Math.max(0, eom);
 
             Map<String, Object> d = new LinkedHashMap<>();
             d.put("store_no", sno);
@@ -1521,6 +1527,7 @@ public class AnalyticsService {
             d.put("old_cost", oldCost);
             d.put("new_cost", newCost);
             d.put("eom_cost", eomCost);
+            d.put("eom_q", Math.max(0, eom));
             d.put("recd", recvLast != null ? recvLast.toString() : null);
             d.put("po_dt", poLast != null ? poLast.toString() : null);
             d.put("dis", disObj);
@@ -1571,6 +1578,8 @@ public class AnalyticsService {
         winKpi.put("old_cost", kpiOldCost);
         winKpi.put("new_cost", kpiNewCost);
         winKpi.put("eom_cost", totCost);
+        winKpi.put("new_q", kpiNewQ);
+        winKpi.put("eom_q", totQ);
         winKpi.put("pct", totCost > 0 ? (kpiOldCost / totCost) : 0.0);
 
         res.put("start", start);
@@ -1612,7 +1621,7 @@ public class AnalyticsService {
                 for (String k : keys) m.put(k, str(r.get(k)));
                 return m;
             });
-            double[] v = sums.computeIfAbsent(gk, x -> new double[11]);
+            double[] v = sums.computeIfAbsent(gk, x -> new double[12]);
             v[0] += num(r.get("eom_cost"));
             v[1] += num(r.get("old_cost"));
             v[2] += num(r.get("new_cost"));
@@ -1624,6 +1633,7 @@ public class AnalyticsService {
             v[8] += num(r.get("out_q_n"));
             v[9] += num(r.get("po_cost_n"));
             v[10] += num(r.get("po_rows_n"));
+            v[11] += num(r.get("eom_q"));
         }
 
         List<Map<String, Object>> out = new ArrayList<>();
@@ -1641,6 +1651,7 @@ public class AnalyticsService {
             m.put("out_q", v[8]);
             m.put("po_cost", v[9]);
             m.put("po_rows", (int) v[10]);
+            m.put("eom_q", v[11]);
             m.put("pct", v[0] > 0 ? (v[1] / v[0]) : 0.0);
             out.add(m);
         }

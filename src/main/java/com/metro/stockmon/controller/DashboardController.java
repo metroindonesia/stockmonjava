@@ -6,6 +6,7 @@ import com.metro.stockmon.model.UserStockState;
 import com.metro.stockmon.service.AnalyticsService;
 import com.metro.stockmon.service.AuthService.UserSession;
 import com.metro.stockmon.service.CacheService;
+import com.metro.stockmon.service.CostFilter;
 import com.metro.stockmon.service.StockDataService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.poi.ss.usermodel.*;
@@ -74,7 +75,7 @@ public class DashboardController {
             return ResponseEntity.status(404).body(Map.of("error", "Belum ada data. Klik Refresh dari Informix atau Import Excel."));
         }
         try {
-            return ResponseEntity.ok(analyticsService.buildDashboard(st, params));
+            return ResponseEntity.ok(forRole(sess, analyticsService.buildDashboard(st, params)));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage() != null ? e.getMessage() : e.toString()));
         }
@@ -89,7 +90,7 @@ public class DashboardController {
             return ResponseEntity.status(404).body(Map.of("error", "Belum ada data."));
         }
         try {
-            return ResponseEntity.ok(analyticsService.buildWindrill(st, params));
+            return ResponseEntity.ok(forRole(sess, analyticsService.buildWindrill(st, params)));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage() != null ? e.getMessage() : e.toString()));
         }
@@ -223,7 +224,7 @@ public class DashboardController {
         if (!rows.isEmpty()) {
             for (String k : rows.get(0).keySet()) {
                 if (k.startsWith("_")) continue;
-                if (hideCost && isCostColumn(k)) continue;
+                if (hideCost && CostFilter.isCostKey(k)) continue;
                 cols.add(k);
             }
         }
@@ -264,8 +265,8 @@ public class DashboardController {
         }
     }
 
-    private boolean isCostColumn(String col) {
-        String c = col.toLowerCase();
-        return c.contains("cost") || c.startsWith("c_") || c.startsWith("ns");
+    /** Role Operation tidak boleh menerima nilai cost, termasuk lewat respons JSON. */
+    private static Object forRole(UserSession sess, Map<String, Object> payload) {
+        return sess.role == UserRole.Operation ? CostFilter.strip(payload) : payload;
     }
 }

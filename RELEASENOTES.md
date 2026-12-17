@@ -1,5 +1,13 @@
 # Release Notes — Metro Stock Monitor (`StockMonJava`)
 
+## v1.1.0 (draft, belum dirilis)
+
+- **Proteksi `@Cost` role Operation**: nilai cost tidak lagi dikirim ke browser. Sebelumnya masih ada di respons `/api/data` dan `/api/windrill`, jawaban *Tanya Data*, serta kartu di tab *Stok Tanpa Sales* dan *Cover vs Lead Time*. Penggantinya adalah qty.
+- **Ganti user di browser yang sama**: data, *drill-down*, dan percakapan *Tanya Data* user sebelumnya dibersihkan saat logout/login.
+- Export `replbrand` bertambah kolom `excess_qty`.
+
+---
+
 ## v1.0.0 (Rilis Perdana) — 17 Desember 2026
 
 Selamat datang di rilis perdana **Metro Stock Monitor (`StockMonJava`) v1.0.0**.  
